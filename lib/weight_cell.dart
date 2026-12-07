@@ -56,7 +56,6 @@ class WeightCell extends StatelessWidget {
           cursorColor: accent,
           inputFormatters: [
             FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-            _TrailingZeroRemover(),
           ],
           style: TextStyle(
             fontSize: size,
@@ -77,14 +76,44 @@ class WeightCell extends StatelessWidget {
             ),
           ),
           onChanged: onChanged,
-          onEditingComplete: onEditingComplete,
+          onEditingComplete: () {
+            // Remove trailing zeros when editing completes
+            _removeTrailingZeros(controller);
+            onEditingComplete();
+          },
         ),
       ),
     );
   }
 }
 
-/// Formatter loại bỏ số 0 thừa sau dấu chấm
+/// Remove trailing zeros from decimal part
+/// VD: "62.0" → "62", "62.50" → "62.5", "62." → "62"
+void _removeTrailingZeros(TextEditingController controller) {
+  final text = controller.text.trim();
+  if (text.isEmpty) return;
+  
+  // Don't process if ends with decimal separator (still typing)
+  if (text.endsWith('.') || text.endsWith(',')) return;
+  
+  String normalized = text.replaceAll(',', '.');
+  final parts = normalized.split('.');
+  if (parts.length != 2) return;
+  
+  String integerPart = parts[0];
+  String decimalPart = parts[1].replaceAll(RegExp(r'0+$'), '');
+  
+  String result = decimalPart.isEmpty ? integerPart : '$integerPart.$decimalPart';
+  
+  if (result != text) {
+    controller.value = TextEditingValue(
+      text: result,
+      selection: TextSelection.collapsed(offset: result.length),
+    );
+  }
+}
+
+/// Formatter loại bỏ số 0 thừa sau dấu chấm (deprecated - now handled onEditingComplete)
 /// VD: "62.0" → "62", "62.50" → "62.5", "62." → "62"
 class _TrailingZeroRemover extends TextInputFormatter {
   @override
@@ -92,43 +121,6 @@ class _TrailingZeroRemover extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final text = newValue.text;
-    
-    // Nếu đang nhập dở (có dấu chấm cuối) thì không xử lý
-    if (text.endsWith('.') || text.endsWith(',')) {
-      return newValue;
-    }
-    
-    // Chuẩn hóa dấu chấm
-    String normalized = text.replaceAll(',', '.');
-    
-    // Tách phần nguyên và thập phân
-    final parts = normalized.split('.');
-    if (parts.length != 2) return newValue;
-    
-    String integerPart = parts[0];
-    String decimalPart = parts[1];
-    
-    // Loại bỏ số 0 ở cuối phần thập phân
-    decimalPart = decimalPart.replaceAll(RegExp(r'0+$'), '');
-    
-    // Nếu phần thập phân rỗng -> chỉ giữ phần nguyên
-    String result;
-    if (decimalPart.isEmpty) {
-      result = integerPart;
-    } else {
-      result = '$integerPart.$decimalPart';
-    }
-    
-    // Giữ nguyên vị trí con trỏ tương đối
-    int newOffset = result.length;
-    if (newOffset > result.length) newOffset = result.length;
-    if (newOffset < 0) newOffset = 0;
-    
-    return TextEditingValue(
-      text: result,
-      selection: TextSelection.collapsed(offset: newOffset),
-      composing: TextRange.empty,
-    );
+    return newValue; // No-op - handled onEditingComplete instead
   }
 }
