@@ -44,8 +44,8 @@ class _WeighScreenState extends State<WeighScreen> {
   Timer? _draftSaveTimer;
   int _autoNextDigits = 2;
   
-  // Track cells that have been auto-advanced to prevent re-triggering
-  final Set<String> _autoAdvancedCells = {};
+  // Timestamp-based debounce per cell (milliseconds since epoch)
+  final Map<String, int> _lastAutoAdvanceTime = {};
 
   static const _draftKeyPrefix = 'draft_';
   bool _hasUnsavedDraft = false;
@@ -265,13 +265,15 @@ class _WeighScreenState extends State<WeighScreen> {
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
     
-    // Only auto-advance ONCE per cell
-    final cellKey = '$bi-$i';
-    if (_autoAdvancedCells.contains(cellKey)) return;
-    _autoAdvancedCells.add(cellKey);
-    
     // Don't auto-advance on last cell of block (index 24)
     if (i == Block.size - 1) return;
+    
+    // Timestamp-based debounce: 500ms minimum between auto-advances per cell
+    final cellKey = '$bi-$i';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lastTime = _lastAutoAdvanceTime[cellKey] ?? 0;
+    if (now - lastTime < 500) return;
+    _lastAutoAdvanceTime[cellKey] = now;
     
     // Use post-frame callback for immediate, reliable focus change
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -295,7 +297,7 @@ class _WeighScreenState extends State<WeighScreen> {
       }
     });
     _clearDraft();
-    _autoAdvancedCells.clear();
+    _lastAutoAdvanceTime.clear();
   }
 
   void _resetSettings() {
@@ -313,7 +315,7 @@ class _WeighScreenState extends State<WeighScreen> {
     _clearGrid();
     _resetSettings();
     _clearDraft();
-    _autoAdvancedCells.clear();
+    _lastAutoAdvanceTime.clear();
   }
 
   Future<void> _confirmReset() async {
