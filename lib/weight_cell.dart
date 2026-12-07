@@ -106,9 +106,11 @@ void _removeTrailingZeros(TextEditingController controller) {
   String result = decimalPart.isEmpty ? integerPart : '$integerPart.$decimalPart';
   
   if (result != text) {
-    controller.value = TextEditingValue(
+    // Use compose to avoid triggering onChanged
+    controller.value = controller.value.copyWith(
       text: result,
       selection: TextSelection.collapsed(offset: result.length),
+      composing: TextRange.empty,
     );
   }
 }

@@ -238,12 +238,9 @@ class _WeighScreenState extends State<WeighScreen> {
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
     
-    // Allow auto-advance on last cell too (will trigger new block creation)
-    _autoNextTimer = Timer(const Duration(milliseconds: 500), () {
-      if (!mounted) return;
-      if (!blocks[bi].nodes[i].hasFocus) return;
-      _focusNext(bi, i);
-    });
+    // Only auto-advance if this is the LAST cell in a row (col 5) - move to next row
+    // Don't auto-advance on digit count alone - wait for user to press "Next" on keyboard
+    // This prevents keyboard dismissal on 6-digit numbers
   }
 
   void _addBlock() => setState(() => blocks.add(Block()));
