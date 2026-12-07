@@ -62,6 +62,12 @@ class _WeighScreenState extends State<WeighScreen> {
     super.initState();
     _restoreSettings();
     _loadDraft();
+    // Ensure first cell gets focus on web (especially iOS Safari)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.id == 0 && blocks.isNotEmpty) {
+        blocks[0].nodes[0].requestFocus();
+      }
+    });
   }
 
   WeighSettings get _settings => WeighSettings(
