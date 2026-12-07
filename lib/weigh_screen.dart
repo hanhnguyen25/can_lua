@@ -227,11 +227,14 @@ class _WeighScreenState extends State<WeighScreen> {
         blocks.add(Block());
       });
       nextBlockIndex = bi + 1;
+      // Wait for the new block to be built before requesting focus
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && nextBlockIndex < blocks.length) {
-          _scrollToBlock(nextBlockIndex);
-          blocks[nextBlockIndex].nodes[0].requestFocus();
-        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && nextBlockIndex < blocks.length) {
+            _scrollToBlock(nextBlockIndex);
+            blocks[nextBlockIndex].nodes[0].requestFocus();
+          }
+        });
       });
       return;
     }
@@ -248,12 +251,15 @@ class _WeighScreenState extends State<WeighScreen> {
   }
 
   void _handleEditingComplete(int bi, int i) {
-    // First move focus to next cell
+    // First move focus to next cell/block
     _focusNext(bi, i);
     
     // Small delay to ensure text is fully committed to controller
     Future.delayed(const Duration(milliseconds: 50), () {
       if (!mounted) return;
+      // Don't auto-advance again if we were at the last cell of a block
+      // (the block transition already happened in _focusNext)
+      if (i == Block.size - 1) return;
       _scheduleAutoNext(bi, i);
     });
   }
