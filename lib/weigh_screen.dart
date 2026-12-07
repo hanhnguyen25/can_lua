@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'do_am_ca_phe.dart';
 import 'history_screen.dart';
@@ -30,15 +32,19 @@ class WeighScreen extends StatefulWidget {
 
 class _WeighScreenState extends State<WeighScreen> {
   final List<Block> blocks = [Block()];
-  final tareCtrl = TextEditingController(); // bì mỗi bao
-  final bagTareCtrl = TextEditingController(); // số bao bì để trừ
-  final doCtrl = TextEditingController(); // độ ẩm (%), chỉ cà nhân
-  final tapCtrl = TextEditingController(); // trừ tạp (%), chỉ cà nhân
+  final tareCtrl = TextEditingController();
+  final bagTareCtrl = TextEditingController();
+  final doCtrl = TextEditingController();
+  final tapCtrl = TextEditingController();
   final priceCtrl = TextEditingController();
 
   Timer? _saveTimer;
   Timer? _autoNextTimer;
-  int _autoNextDigits = 2; // 0 = tắt
+  Timer? _draftSaveTimer;
+  int _autoNextDigits = 2;
+
+  static const _draftKeyPrefix = 'draft_';
+  bool _hasUnsavedDraft = false;
 
   static const numberKeyboard = TextInputType.numberWithOptions(decimal: true);
 
@@ -51,9 +57,9 @@ class _WeighScreenState extends State<WeighScreen> {
   void initState() {
     super.initState();
     _restoreSettings();
+    _loadDraft();
   }
 
-  // ----- Nhớ cài đặt (bì, đơn giá, % trừ) riêng cho từng phần -----
   WeighSettings get _settings => WeighSettings(
     tareText: tareCtrl.text,
     bagTareText: bagTareCtrl.text,
@@ -63,7 +69,6 @@ class _WeighScreenState extends State<WeighScreen> {
     autoNextText: '$_autoNextDigits',
   );
 
-  // Mở app: điền lại cài đặt của lần dùng trước (chỉ khi ô còn trống)
   Future<void> _restoreSettings() async {
     final s = await SettingsStore.load(widget.id);
     if (!mounted) return;
@@ -77,7 +82,6 @@ class _WeighScreenState extends State<WeighScreen> {
     });
   }
 
-  // Gõ tới đâu lưu tới đó, nhưng gộp lại để không ghi liên tục
   void _persistSettingsSoon() {
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), _persistSettings);
@@ -87,17 +91,85 @@ class _WeighScreenState extends State<WeighScreen> {
     SettingsStore.save(widget.id, _settings);
   }
 
-  // ----- Số liệu tổng hợp -----
+  // ----- Draft Management -----
+  Future<void> _loadDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    final draftJson = prefs.getString('$_draftKeyPrefix${widget.id}');
+    if (draftJson != null && draftJson.isNotEmpty) {
+      final map = jsonDecode(draftJson) as Map<String, dynamic>;
+      final cells = (map['cells'] as List).map((e) => (e as num).toDouble()).toList();
+      _restoreBlocksFromCells(cells);
+      tareCtrl.text = map['tare']?.toString() ?? '';
+      bagTareCtrl.text = map['bagTare']?.toString() ?? '';
+      doCtrl.text = map['doAm']?.toString() ?? '';
+      tapCtrl.text = map['tap']?.toString() ?? '';
+      priceCtrl.text = map['price']?.toString() ?? '';
+      setState(() => _hasUnsavedDraft = true);
+    }
+  }
+
+  void _saveDraftSoon() {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 800), _saveDraft);
+  }
+
+  Future<void> _saveDraft() async {
+    if (blocks.every((b) => b.count == 0) &&
+        tareCtrl.text.isEmpty && bagTareCtrl.text.isEmpty &&
+        doCtrl.text.isEmpty && tapCtrl.text.isEmpty && priceCtrl.text.isEmpty) {
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final cells = blocks.expand((b) => b.values).toList();
+    final map = {
+      'cells': cells,
+      'tare': tareCtrl.text,
+      'bagTare': bagTareCtrl.text,
+      'doAm': doCtrl.text,
+      'tap': tapCtrl.text,
+      'price': priceCtrl.text,
+      'timestamp': DateTime.now().toIso8601String(),
+    };
+    await prefs.setString('$_draftKeyPrefix${widget.id}', jsonEncode(map));
+    _hasUnsavedDraft = true;
+  }
+
+  Future<void> _clearDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('$_draftKeyPrefix${widget.id}');
+    _hasUnsavedDraft = false;
+  }
+
+  void _restoreBlocksFromCells(List<double> cells) {
+    final oldBlocks = List<Block>.from(blocks);
+    blocks.clear();
+
+    int blockCount = (cells.length / Block.size).ceil();
+    if (blockCount == 0) blockCount = 1;
+
+    for (int b = 0; b < blockCount; b++) {
+      final block = Block();
+      for (int i = 0; i < Block.size; i++) {
+        final idx = b * Block.size + i;
+        if (idx < cells.length && cells[idx] > 0) {
+          block.ctrls[i].text = fmtNum(cells[idx]);
+        }
+      }
+      blocks.add(block);
+    }
+
+    for (final b in oldBlocks) {
+      b.dispose();
+    }
+  }
+
+  // ----- Computed Values -----
   int get bagCount => blocks.fold(0, (s, b) => s + b.count);
   double get grossTotal => blocks.fold(0.0, (s, b) => s + b.total);
 
-  // Độ ẩm người dùng nhập (%), chỉ cà nhân mới trừ độ
   double get doAmInput => isNhan ? parseNumber(doCtrl.text) : 0;
-
-  // % trừ độ tra từ bảng theo độ ẩm (0 khi ≤ 15 độ hoặc chưa nhập)
   double get doPercent => isNhan ? phanTramTruTheoDoAm(doAmInput) : 0;
 
-  // Dòng gợi ý dưới ô độ ẩm trong bảng cài đặt
   String get _moTaTruDo {
     if (doCtrl.text.trim().isEmpty) {
       return 'Nhập độ ẩm, app tự tra bảng để trừ độ';
@@ -123,27 +195,40 @@ class _WeighScreenState extends State<WeighScreen> {
     price: parseNumber(priceCtrl.text),
   );
 
-  // ----- Xử lý sự kiện -----
+  // ----- Event Handlers -----
   void _onChanged() {
     setState(() {
-      // Cột cuối cùng của khối cuối đã đủ 5 ô thì tự thêm khối 5 cột mới
-      if (blocks.last.lastColFull) blocks.add(Block());
+      // Check if last column is full
+      if (blocks.last.lastColFull) {
+        blocks.add(Block());
+      }
     });
+    _saveDraftSoon();
+    _persistSettingsSoon();
   }
 
-  // Nhấn "Next" trên bàn phím: nhảy xuống ô kế tiếp (hết cột thì sang cột sau)
   void _focusNext(int bi, int i) {
     FocusNode? next;
     if (i + 1 < Block.size) {
       next = blocks[bi].nodes[i + 1];
     } else if (bi + 1 < blocks.length) {
+      // Move to next block
       next = blocks[bi + 1].nodes[0];
+    } else if (i == Block.size - 1) {
+      // At end of last block - auto add new block and focus it
+      setState(() {
+        blocks.add(Block());
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && bi + 1 < blocks.length) {
+          blocks[bi + 1].nodes[0].requestFocus();
+        }
+      });
+      return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => next?.requestFocus());
   }
 
-  // Tự nhảy sang ô kế tiếp khi đã nhập đủ N số.
-  // Chờ 0,4 giây để nếu đang gõ số thập phân (62.5) thì không nhảy sớm.
   void _scheduleAutoNext(int bi, int i) {
     _autoNextTimer?.cancel();
     if (_autoNextDigits < 2) return;
@@ -151,7 +236,9 @@ class _WeighScreenState extends State<WeighScreen> {
     if (text.length != _autoNextDigits) return;
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
-    _autoNextTimer = Timer(const Duration(milliseconds: 400), () {
+    
+    // Allow auto-advance on last cell too (will trigger new block creation)
+    _autoNextTimer = Timer(const Duration(milliseconds: 500), () {
       if (!mounted) return;
       if (!blocks[bi].nodes[i].hasFocus) return;
       _focusNext(bi, i);
@@ -160,22 +247,20 @@ class _WeighScreenState extends State<WeighScreen> {
 
   void _addBlock() => setState(() => blocks.add(Block()));
 
-  // Xóa lưới số cân, giữ nguyên bì, đơn giá, % trừ
   void _clearGrid() {
-    final old = List<Block>.of(blocks);
+    final old = List<Block>.from(blocks);
     setState(() {
-      blocks
-        ..clear()
-        ..add(Block());
+      blocks.clear();
+      blocks.add(Block());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final b in old) {
         b.dispose();
       }
     });
+    _clearDraft();
   }
 
-  // Phiếu mới: đưa các thông số cài đặt về 0 và lưu luôn trạng thái trống
   void _resetSettings() {
     setState(() {
       tareCtrl.clear();
@@ -187,10 +272,10 @@ class _WeighScreenState extends State<WeighScreen> {
     _persistSettings();
   }
 
-  // Bắt đầu phiếu mới: xóa số cân + đưa cài đặt về 0
   void _startNewTicket() {
     _clearGrid();
     _resetSettings();
+    _clearDraft();
   }
 
   Future<void> _confirmReset() async {
@@ -217,7 +302,7 @@ class _WeighScreenState extends State<WeighScreen> {
     if (ok == true) _startNewTicket();
   }
 
-  // ----- Bảng cài đặt -----
+  // ----- Settings Sheet -----
   InputDecoration _dec(String label, {String? helper, IconData? icon}) =>
       InputDecoration(
         labelText: label,
@@ -267,8 +352,6 @@ class _WeighScreenState extends State<WeighScreen> {
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          // Đổi giá trị trong bảng thì cập nhật cả bảng (dòng gợi ý trừ độ)
-          // lẫn màn hình cân bên dưới.
           void changed() {
             setSheetState(() {});
             setState(() {});
@@ -459,7 +542,6 @@ class _WeighScreenState extends State<WeighScreen> {
     );
   }
 
-  // Tạo phiếu nháp từ số liệu đang nhập
   Ticket _buildTicket() {
     final used = blocks.where((b) => b.count > 0);
     final now = DateTime.now();
@@ -479,7 +561,6 @@ class _WeighScreenState extends State<WeighScreen> {
     );
   }
 
-  // TÍNH TIỀN: mở phiếu để xem, nhập tên khách, lưu hoặc chia sẻ
   Future<void> _calculate() async {
     FocusScope.of(context).unfocus();
     if (bagCount == 0) {
@@ -493,15 +574,16 @@ class _WeighScreenState extends State<WeighScreen> {
         builder: (_) => ReceiptScreen(ticket: _buildTicket(), isDraft: true),
       ),
     );
-    // Đã lưu phiếu thì xóa lưới + đưa cài đặt về 0 để cân phiếu mới
     if (saved == true) _startNewTicket();
   }
 
   @override
   void dispose() {
+    _draftSaveTimer?.cancel();
+    _saveDraft();
     _saveTimer?.cancel();
     _autoNextTimer?.cancel();
-    _persistSettings(); // lưu cài đặt lần cuối trước khi bỏ các controller
+    _persistSettings();
     for (final b in blocks) {
       b.dispose();
     }
@@ -513,21 +595,21 @@ class _WeighScreenState extends State<WeighScreen> {
     super.dispose();
   }
 
-  // ----- Giao diện -----
+  // ----- UI -----
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
       appBar: _appBar(),
+      resizeToAvoidBottomInset: true,
       body: Column(
         children: [
           _summaryStrip(),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              padding: const EdgeInsets.fromLTRB(6, 1, 6, 4),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                // Luôn giữ một chỗ cố định cho dải gợi ý: nếu để nó biến mất
-                // khỏi danh sách thì các ô nhập phía dưới bị tạo lại giữa lúc gõ.
                 _hintSlot(),
                 for (int bi = 0; bi < blocks.length; bi++) _blockCard(bi),
               ],
@@ -625,7 +707,6 @@ class _WeighScreenState extends State<WeighScreen> {
           ],
         ),
       ],
-      // Hai tab chuyển giữa Cà tươi và Cà nhân
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(50),
         child: Padding(
@@ -673,68 +754,43 @@ class _WeighScreenState extends State<WeighScreen> {
     );
   }
 
-  // Dải tổng hợp: số mạ, tổng cân, trừ bì + thanh tỷ lệ thực/trừ
   Widget _summaryStrip() {
     final c = calc;
-    final ratio = c.gross <= 0
-        ? 0.0
-        : (c.net.clamp(0.0, c.gross) / c.gross).toDouble();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(6, 1, 6, 0),
+      child: Row(
         children: [
-          Row(
-            children: [
-              MiniStat(
-                icon: Icons.shopping_bag_outlined,
-                label: 'MẠ',
-                value: '${c.bags}',
-              ),
-              Container(
-                width: 1,
-                height: 24,
-                margin: const EdgeInsets.symmetric(horizontal: 14),
-                color: kLine,
-              ),
-              MiniStat(
-                icon: Icons.scale_outlined,
-                label: 'TỔNG CÂN',
-                value: fmtNum(c.gross),
-                unit: 'kg',
-              ),
-              const Spacer(),
-              if (c.tareTotal > 0)
-                Pill(
-                  'Bì ${fmtNum(c.tareTotal)} kg',
-                  color: mainColor,
-                  filled: false,
-                ),
-            ],
+          MiniStat(
+            icon: Icons.shopping_bag_outlined,
+            label: 'MẠ',
+            value: '${c.bags}',
           ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(rPill),
-            child: LayoutBuilder(
-              builder: (context, box) => Stack(
-                children: [
-                  Container(height: 4, color: kLine),
-                  Container(
-                    height: 4,
-                    width: box.maxWidth * ratio,
-                    color: mainColor,
-                  ),
-                ],
-              ),
+          Container(
+            width: 1,
+            height: 12,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            color: kLine,
+          ),
+          MiniStat(
+            icon: Icons.scale_outlined,
+            label: 'TỔNG',
+            value: fmtNum(c.gross),
+            unit: 'kg',
+          ),
+          const Spacer(),
+          if (c.tareTotal > 0)
+            Pill(
+              'Bì ${fmtNum(c.tareTotal)} kg',
+              color: mainColor,
+              filled: false,
             ),
-          ),
         ],
       ),
     );
   }
 
   Widget _hintSlot() {
-    // Chỉ nhắc khi đang thấy lưới nhập và chưa có số nào
     final show = bagCount == 0 && blocks.any((b) => !b.collapsed);
     return AnimatedSize(
       duration: const Duration(milliseconds: 160),
@@ -747,19 +803,19 @@ class _WeighScreenState extends State<WeighScreen> {
 
   Widget _emptyHint() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 3),
       child: AppCard(
         color: mainColor.withValues(alpha: 0.06),
         borderColor: mainColor.withValues(alpha: 0.18),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         child: Row(
           children: [
-            Icon(Icons.touch_app_outlined, size: 18, color: mainColor),
-            const SizedBox(width: 10),
+            Icon(Icons.touch_app_outlined, size: 14, color: mainColor),
+            const SizedBox(width: 6),
             const Expanded(
               child: Text(
                 'Nhập số cân từng bao. Cân xong bấm TÍNH TIỀN để xem phiếu.',
-                style: TextStyle(fontSize: 12.5, color: kInk, height: 1.3),
+                style: TextStyle(fontSize: 10, color: kInk, height: 1.1),
               ),
             ),
           ],
@@ -771,7 +827,7 @@ class _WeighScreenState extends State<WeighScreen> {
   Widget _blockCard(int bi) {
     final s = blocks[bi];
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: kSurface,
         borderRadius: BorderRadius.circular(rCard),
@@ -780,18 +836,18 @@ class _WeighScreenState extends State<WeighScreen> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 8, 0),
+            padding: const EdgeInsets.fromLTRB(8, 2, 4, 0),
             child: Row(
               children: [
                 Text(
                   'Khối ${bi + 1}',
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w800,
                     color: kInk,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
                 Pill('${s.count}/25', color: mainColor),
                 const Spacer(),
                 IconButton(
@@ -799,12 +855,12 @@ class _WeighScreenState extends State<WeighScreen> {
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints.tightFor(
-                    width: 34,
-                    height: 34,
+                    width: 26,
+                    height: 26,
                   ),
                   icon: Icon(
                     s.collapsed ? Icons.expand_more : Icons.expand_less,
-                    size: 22,
+                    size: 18,
                     color: kInk2,
                   ),
                   onPressed: () => setState(() => s.collapsed = !s.collapsed),
@@ -814,15 +870,15 @@ class _WeighScreenState extends State<WeighScreen> {
           ),
           if (!s.collapsed) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(rPill),
                 child: LayoutBuilder(
                   builder: (context, box) => Stack(
                     children: [
-                      Container(height: 3, color: kTint),
+                      Container(height: 2, color: kTint),
                       Container(
-                        height: 3,
+                        height: 2,
                         width: box.maxWidth * (s.count / Block.size),
                         color: mainColor.withValues(alpha: 0.65),
                       ),
@@ -830,45 +886,50 @@ class _WeighScreenState extends State<WeighScreen> {
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (int c = 0; c < Block.cols; c++)
-                    Expanded(
-                      child: Column(
-                        children: [
-                          _columnHead(bi, c),
-                          for (int r = 0; r < Block.rows; r++)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: 6,
-                                left: 3,
-                                right: 3,
-                              ),
-                              child: WeightCell(
-                                controller: s.ctrls[c * Block.rows + r],
-                                node: s.nodes[c * Block.rows + r],
-                                accent: mainColor,
-                                autofocus:
-                                    widget.id == 0 && bi == 0 && c == 0 && r == 0,
-                                onChanged: (_) {
-                                  _onChanged();
-                                  _scheduleAutoNext(bi, c * Block.rows + r);
-                                },
-                                onEditingComplete: () =>
-                                    _focusNext(bi, c * Block.rows + r),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            _columnTotals(s),
+             ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (int c = 0; c < Block.cols; c++)
+                        SizedBox(
+                          width: 68,
+                          child: Column(
+                           mainAxisSize: MainAxisSize.min,
+                           children: [
+                             _columnHead(bi, c),
+                             for (int r = 0; r < Block.rows; r++)
+                               Padding(
+                                 padding: const EdgeInsets.only(
+                                   bottom: 1,
+                                   left: 1,
+                                   right: 1,
+                                 ),
+                                 child: WeightCell(
+                                   controller: s.ctrls[c * Block.rows + r],
+                                   node: s.nodes[c * Block.rows + r],
+                                   accent: mainColor,
+                                   autofocus:
+                                       widget.id == 0 && bi == 0 && c == 0 && r == 0,
+                                   onChanged: (_) {
+                                     _onChanged();
+                                     _scheduleAutoNext(bi, c * Block.rows + r);
+                                   },
+                                   onEditingComplete: () =>
+                                       _focusNext(bi, c * Block.rows + r),
+                                 ),
+                               ),
+                           ],
+                         ),
+                       ),
+                   ],
+                 ),
+               ),
+             ),
+             _columnTotals(s),
           ],
           _blockFooter(s),
         ],
@@ -876,12 +937,11 @@ class _WeighScreenState extends State<WeighScreen> {
     );
   }
 
-  // Nhãn tích luỹ số bao của cột: 5, 10, 15, 20, 25
   Widget _columnHead(int bi, int c) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 1),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0),
         decoration: BoxDecoration(
           color: kTint,
           borderRadius: BorderRadius.circular(rPill),
@@ -889,7 +949,7 @@ class _WeighScreenState extends State<WeighScreen> {
         child: Text(
           '${bi * Block.size + (c + 1) * Block.rows}',
           style: const TextStyle(
-            fontSize: 10.5,
+            fontSize: 8,
             fontWeight: FontWeight.w800,
             color: kInk2,
             fontFeatures: kTabular,
@@ -900,39 +960,41 @@ class _WeighScreenState extends State<WeighScreen> {
   }
 
   Widget _columnTotals(Block s) {
-    // Khối chưa nhập gì thì không hiện hàng tổng cột (tránh một dãy số 0 thừa)
     if (s.count == 0) return const SizedBox.shrink();
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(10, 2, 10, 0),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kLine)),
-      ),
-      child: Row(
-        children: [
-          for (int c = 0; c < Block.cols; c++)
-            Expanded(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(2, 0, 2, 0),
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: kLine)),
+        ),
+        child: Row(
+          children: List.generate(Block.cols, (c) {
+            return SizedBox(
+              width: 68,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 1),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    s.colTotal(c) > 0 ? fmtKg(s.colTotal(c)) : '',
+                    s.colTotal(c) > 0 ? fmtNum(s.colTotal(c)) : '',
                     maxLines: 1,
-                    style: numStyle(16, color: kNavy),
+                    style: numStyle(24, color: kNavy),
                   ),
                 ),
               ),
-            ),
-        ],
+            );
+          }),
+        ),
       ),
     );
   }
 
   Widget _blockFooter(Block s) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 12, 12),
+      padding: const EdgeInsets.fromLTRB(6, 2, 4, 2),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: kLine)),
       ),
@@ -942,13 +1004,13 @@ class _WeighScreenState extends State<WeighScreen> {
           const Text(
             'Tổng khối',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 9,
               fontWeight: FontWeight.w700,
               color: kInk2,
-              letterSpacing: 0.4,
+              letterSpacing: 0.2,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 2),
           Flexible(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -957,7 +1019,7 @@ class _WeighScreenState extends State<WeighScreen> {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(fmtKg(s.total), style: numStyle(21)),
+                  Text(fmtNum(s.total), style: numStyle(28)),
                   const SizedBox(width: 3),
                   const Text(
                     'kg',
@@ -978,7 +1040,6 @@ class _WeighScreenState extends State<WeighScreen> {
     );
   }
 
-  // Thanh kết quả luôn hiện: khối lượng thực, thành tiền và nút tính tiền
   Widget _resultBar() {
     final c = calc;
     return Container(
@@ -989,7 +1050,7 @@ class _WeighScreenState extends State<WeighScreen> {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+          padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
           child: Row(
             children: [
               Expanded(
@@ -1004,7 +1065,7 @@ class _WeighScreenState extends State<WeighScreen> {
               Container(
                 width: 1,
                 height: 32,
-                margin: const EdgeInsets.symmetric(horizontal: 10),
+                margin: const EdgeInsets.symmetric(horizontal: 8),
                 color: kLine,
               ),
               Expanded(
@@ -1016,13 +1077,14 @@ class _WeighScreenState extends State<WeighScreen> {
                   color: kOrange,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               SizedBox(
-                height: 46,
+                height: 44,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: darkColor,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
+                    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                   ),
                   onPressed: _calculate,
                   child: const Text('TÍNH TIỀN'),
@@ -1045,8 +1107,8 @@ class _WeighScreenState extends State<WeighScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: labelStyle(size: 9.5), maxLines: 1),
-        const SizedBox(height: 3),
+        Text(label, style: labelStyle(size: 9), maxLines: 1),
+        const SizedBox(height: 2),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -1054,12 +1116,12 @@ class _WeighScreenState extends State<WeighScreen> {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(value, style: numStyle(23, color: color)),
+              Text(value, style: numStyle(26, color: color)),
               const SizedBox(width: 3),
               Text(
                 unit,
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   color: kInk2,
                 ),
@@ -1071,4 +1133,3 @@ class _WeighScreenState extends State<WeighScreen> {
     );
   }
 }
-

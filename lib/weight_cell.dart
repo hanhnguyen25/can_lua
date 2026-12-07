@@ -32,54 +32,103 @@ class WeightCell extends StatelessWidget {
     final text = controller.text.trim();
     final filled = parseNumber(text) > 0;
 
-    // Số dài thì thu nhỏ chữ để không tràn ô trên màn hình hẹp
-    final size = text.length <= 3
-        ? 19.0
-        : text.length == 4
-        ? 16.0
-        : 14.0;
+    // Font to, ô rộng hơn
+    const size = 20.0;
 
     return Container(
+      height: 34,
+      width: 68,  // Giảm từ 72 xuống 68
       decoration: BoxDecoration(
         color: filled ? kSurface : kTint,
-        borderRadius: BorderRadius.circular(rCell),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: filled ? accent.withValues(alpha: 0.45) : kLine,
         ),
       ),
-      child: TextField(
-        controller: controller,
-        focusNode: node,
-        autofocus: autofocus,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textInputAction: TextInputAction.next,
-        textAlign: TextAlign.center,
-        cursorColor: accent,
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-        style: TextStyle(
-          fontSize: size,
-          fontWeight: FontWeight.w700,
-          color: kNavy,
-          fontFeatures: kTabular,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          filled: false,
-          contentPadding: const EdgeInsets.symmetric(
-            vertical: 11,
-            horizontal: 2,
+      child: Center(
+        child: TextField(
+          controller: controller,
+          focusNode: node,
+          autofocus: autofocus,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.next,
+          textAlign: TextAlign.center,
+          cursorColor: accent,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+            _TrailingZeroRemover(),
+          ],
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w700,
+            color: kNavy,
+            fontFeatures: kTabular,
           ),
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          disabledBorder: InputBorder.none,
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(rCell),
-            borderSide: BorderSide(color: accent, width: 2),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: false,
+            contentPadding: EdgeInsets.zero,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: accent, width: 2),
+            ),
           ),
+          onChanged: onChanged,
+          onEditingComplete: onEditingComplete,
         ),
-        onChanged: onChanged,
-        onEditingComplete: onEditingComplete,
       ),
+    );
+  }
+}
+
+/// Formatter loại bỏ số 0 thừa sau dấu chấm
+/// VD: "62.0" → "62", "62.50" → "62.5", "62." → "62"
+class _TrailingZeroRemover extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    
+    // Nếu đang nhập dở (có dấu chấm cuối) thì không xử lý
+    if (text.endsWith('.') || text.endsWith(',')) {
+      return newValue;
+    }
+    
+    // Chuẩn hóa dấu chấm
+    String normalized = text.replaceAll(',', '.');
+    
+    // Tách phần nguyên và thập phân
+    final parts = normalized.split('.');
+    if (parts.length != 2) return newValue;
+    
+    String integerPart = parts[0];
+    String decimalPart = parts[1];
+    
+    // Loại bỏ số 0 ở cuối phần thập phân
+    decimalPart = decimalPart.replaceAll(RegExp(r'0+$'), '');
+    
+    // Nếu phần thập phân rỗng -> chỉ giữ phần nguyên
+    String result;
+    if (decimalPart.isEmpty) {
+      result = integerPart;
+    } else {
+      result = '$integerPart.$decimalPart';
+    }
+    
+    // Giữ nguyên vị trí con trỏ tương đối
+    int newOffset = result.length;
+    if (newOffset > result.length) newOffset = result.length;
+    if (newOffset < 0) newOffset = 0;
+    
+    return TextEditingValue(
+      text: result,
+      selection: TextSelection.collapsed(offset: newOffset),
+      composing: TextRange.empty,
     );
   }
 }
