@@ -44,6 +44,9 @@ class _WeighScreenState extends State<WeighScreen> {
   Timer? _autoNextTimer;
   Timer? _draftSaveTimer;
   int _autoNextDigits = 2;
+  
+  // Track cells that have been auto-advanced to prevent re-triggering
+  final Set<String> _autoAdvancedCells = {};
 
   static const _draftKeyPrefix = 'draft_';
   bool _hasUnsavedDraft = false;
@@ -264,9 +267,19 @@ class _WeighScreenState extends State<WeighScreen> {
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
     
-    // Only auto-advance if this is the LAST cell in a row (col 5) - move to next row
-    // Don't auto-advance on digit count alone - wait for user to press "Next" on keyboard
-    // This prevents keyboard dismissal on 6-digit numbers
+    // Only auto-advance ONCE per cell - use a flag to prevent re-triggering
+    final cellKey = '$bi-$i';
+    if (_autoAdvancedCells.contains(cellKey)) return;
+    _autoAdvancedCells.add(cellKey);
+    
+    // Don't auto-advance on last cell of block (index 24) - wait for "Next"
+    if (i == Block.size - 1) return;
+    
+    _autoNextTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      if (!blocks[bi].nodes[i].hasFocus) return;
+      _focusNext(bi, i);
+    });
   }
 
   void _addBlock() => setState(() => blocks.add(Block()));
@@ -283,6 +296,7 @@ class _WeighScreenState extends State<WeighScreen> {
       }
     });
     _clearDraft();
+    _autoAdvancedCells.clear();
   }
 
   void _resetSettings() {
@@ -300,6 +314,7 @@ class _WeighScreenState extends State<WeighScreen> {
     _clearGrid();
     _resetSettings();
     _clearDraft();
+    _autoAdvancedCells.clear();
   }
 
   Future<void> _confirmReset() async {
