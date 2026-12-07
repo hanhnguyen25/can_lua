@@ -669,10 +669,10 @@ class _WeighScreenState extends State<WeighScreen> {
     return Scaffold(
       backgroundColor: kBg,
       appBar: _appBar(),
-      // On iOS web, handle keyboard manually; on mobile use system resize
-      resizeToAvoidBottomInset: !isWeb,
+      // Always allow system to handle keyboard on all platforms
+      resizeToAvoidBottomInset: true,
       body: SafeArea(
-        bottom: false, // We handle bottom padding manually for web keyboard
+        bottom: false,
         child: Column(
           children: [
             _summaryStrip(),
@@ -686,17 +686,18 @@ class _WeighScreenState extends State<WeighScreen> {
                 },
                 child: ListView(
                   controller: _scrollController,
+                  // Always provide enough bottom padding to reach result bar
                   padding: EdgeInsets.fromLTRB(
                     6, 
                     1, 
                     6, 
-                    isWeb && isKeyboardOpen ? keyboardHeight + 20 : 4,
+                    100, // Fixed large bottom padding ensures full scroll access
                   ),
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   children: [
                     _hintSlot(),
                     for (int bi = 0; bi < blocks.length; bi++) _blockCard(bi),
-                    // Extra spacer for iOS web keyboard
+                    // Extra spacer for web keyboard
                     if (isWeb && isKeyboardOpen)
                       SizedBox(height: keyboardHeight + 20),
                   ],
