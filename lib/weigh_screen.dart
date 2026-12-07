@@ -277,6 +277,25 @@ class _WeighScreenState extends State<WeighScreen> {
     _focusNext(bi, i);
   }
 
+  void _scheduleAutoAdvanceOnDigitCount(int bi, int i) {
+    // Called from onChanged while typing - check if exact digit count reached
+    if (_autoNextDigits < 2) return;
+    final text = blocks[bi].ctrls[i].text.trim();
+    if (text.length != _autoNextDigits) return;
+    if (text.contains('.') || text.contains(',')) return;
+    if (parseNumber(text) <= 0) return;
+    
+    // Debounce to prevent rapid firing during typing
+    final cellKey = '$bi-$i';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lastTime = _lastAutoAdvanceTime[cellKey] ?? 0;
+    if (now - lastTime < 800) return;  // Longer debounce for typing-based advance
+    _lastAutoAdvanceTime[cellKey] = now;
+    
+    // Advance immediately
+    _focusNext(bi, i);
+  }
+
   void _scrollToBlock(int blockIndex) {
     if (!_scrollController.hasClients) return;
     // Estimate position: each block ~300px, plus headers
@@ -984,7 +1003,10 @@ class _WeighScreenState extends State<WeighScreen> {
                                     accent: mainColor,
                                     autofocus:
                                         widget.id == 0 && bi == 0 && c == 0 && r == 0,
-                                    onChanged: (_) => _onChanged(),
+                                    onChanged: (_) {
+                                      _onChanged();
+                                      _scheduleAutoAdvanceOnDigitCount(bi, c * Block.rows + r);
+                                    },
                                     onEditingComplete: () =>
                                         _handleEditingComplete(bi, c * Block.rows + r),
                                   ),
