@@ -254,12 +254,11 @@ class _WeighScreenState extends State<WeighScreen> {
     // Small delay to ensure text is fully committed to controller
     Future.delayed(const Duration(milliseconds: 50), () {
       if (!mounted) return;
-      // Start auto-advance chain from the cell user just finished
-      _scheduleAutoNextChain(bi, i);
+      _checkAndAutoAdvance(bi, i);
     });
   }
 
-  void _scheduleAutoNextChain(int bi, int i) {
+  void _checkAndAutoAdvance(int bi, int i) {
     if (_autoNextDigits < 2) return;
     final text = blocks[bi].ctrls[i].text.trim();
     // EXACT match required
@@ -274,31 +273,8 @@ class _WeighScreenState extends State<WeighScreen> {
     if (now - lastTime < 500) return;
     _lastAutoAdvanceTime[cellKey] = now;
     
-    // Use post-frame callback for immediate, reliable focus change
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      // Advance to next cell/block
-      _focusNext(bi, i);
-      
-      // After advancing, check if the NEW focused cell also matches for multi-step
-      Future.delayed(const Duration(milliseconds: 50), () {
-        if (!mounted) return;
-        // Find the currently focused cell and continue chain
-        _continueAutoAdvanceFromFocusedCell();
-      });
-    });
-  }
-
-  void _continueAutoAdvanceFromFocusedCell() {
-    // Find which cell currently has focus
-    for (int bi = 0; bi < blocks.length; bi++) {
-      for (int i = 0; i < Block.size; i++) {
-        if (blocks[bi].nodes[i].hasFocus) {
-          _scheduleAutoNextChain(bi, i);
-          return;
-        }
-      }
-    }
+    // Advance to next cell/block - _focusNext handles block transitions
+    _focusNext(bi, i);
   }
 
   void _scrollToBlock(int blockIndex) {
