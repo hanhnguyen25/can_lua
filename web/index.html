@@ -19,10 +19,14 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Cân cà phê: nhập số cân, trừ bì, trừ độ, tính tiền, lưu phiếu và thống kê.">
+  
+  <!-- Critical viewport for iOS keyboard handling -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Cân cà phê">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
@@ -31,6 +35,30 @@
 
   <title>Cân cà phê</title>
   <link rel="manifest" href="manifest.json">
+  
+  <!-- iOS keyboard fix: prevent zoom on focus, handle safe areas -->
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body, #flutter_target {
+      height: 100%;
+      overflow: hidden;
+      position: fixed;
+      width: 100%;
+      touch-action: manipulation;
+    }
+    /* Prevent iOS zoom on input focus */
+    input, textarea, select {
+      font-size: 16px !important;
+    }
+    /* Safe area for iPhone notch/home indicator */
+    @supports (padding: max(0px)) {
+      .safe-area-bottom {
+        padding-bottom: max(12px, env(safe-area-inset-bottom));
+      }
+    }
+  </style>
 </head>
 <body>
   <!--

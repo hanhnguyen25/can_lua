@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -598,25 +599,49 @@ class _WeighScreenState extends State<WeighScreen> {
   // ----- UI -----
   @override
   Widget build(BuildContext context) {
+    final isWeb = kIsWeb;
+    final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+    final isKeyboardOpen = keyboardHeight > 0;
+    
     return Scaffold(
       backgroundColor: kBg,
       appBar: _appBar(),
-      resizeToAvoidBottomInset: true,
-      body: Column(
-        children: [
-          _summaryStrip(),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(6, 1, 6, 4),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                _hintSlot(),
-                for (int bi = 0; bi < blocks.length; bi++) _blockCard(bi),
-              ],
+      // On iOS web, handle keyboard manually; on mobile use system resize
+      resizeToAvoidBottomInset: !isWeb,
+      body: SafeArea(
+        bottom: false, // We handle bottom padding manually for web keyboard
+        child: Column(
+          children: [
+            _summaryStrip(),
+            Expanded(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  if (notification is ScrollStartNotification) {
+                    FocusScope.of(context).unfocus();
+                  }
+                  return false;
+                },
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    6, 
+                    1, 
+                    6, 
+                    isWeb && isKeyboardOpen ? keyboardHeight + 20 : 4,
+                  ),
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    _hintSlot(),
+                    for (int bi = 0; bi < blocks.length; bi++) _blockCard(bi),
+                    // Extra spacer for iOS web keyboard
+                    if (isWeb && isKeyboardOpen)
+                      SizedBox(height: keyboardHeight + 20),
+                  ],
+                ),
+              ),
             ),
-          ),
-          _resultBar(),
-        ],
+            _resultBar(),
+          ],
+        ),
       ),
     );
   }
