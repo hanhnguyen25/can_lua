@@ -251,9 +251,11 @@ class _WeighScreenState extends State<WeighScreen> {
     // First move focus to next cell
     _focusNext(bi, i);
     
-    // Then check if we should auto-advance again (for multi-step auto-advance)
-    // This allows 6-digit numbers to work: type 4 digits -> auto-advance -> type 2 more -> press Next -> auto-advance again
-    _scheduleAutoNext(bi, i);
+    // Small delay to ensure text is fully committed to controller
+    Future.delayed(const Duration(milliseconds: 50), () {
+      if (!mounted) return;
+      _scheduleAutoNext(bi, i);
+    });
   }
 
   void _scrollToBlock(int blockIndex) {
@@ -270,6 +272,7 @@ class _WeighScreenState extends State<WeighScreen> {
   void _scheduleAutoNext(int bi, int i) {
     if (_autoNextDigits < 2) return;
     final text = blocks[bi].ctrls[i].text.trim();
+    // EXACT match required - not just "not equal"
     if (text.length != _autoNextDigits) return;
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
