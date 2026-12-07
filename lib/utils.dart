@@ -50,12 +50,6 @@ String fmtMoney(double v) => v.round().toString().replaceAllMapped(
   (m) => '.',
 );
 
-// Làm tròn đến hàng chục gần nhất (1234->1230, 5679->5680)
-double roundToTen(double v) => (v / 10).round() * 10.0;
-
-// Làm tròn đến hàng trăm gần nhất (1234->1200, 1567->1600)
-double roundToHundred(double v) => (v / 100).round() * 100.0;
-
 
 // ---------- Ngày giờ ----------
 String two(int n) => n.toString().padLeft(2, '0');

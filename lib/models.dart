@@ -88,14 +88,14 @@ class Calc {
   });
 
   int get tareBagCount => tareBags ?? bags;
-  double get tareTotal => roundToTen(tarePerBag * tareBagCount);
+  double get tareTotal => (tarePerBag * tareBagCount).roundToDouble();
   double get afterTare => gross - tareTotal;
 
-  // Trừ độ làm tròn đến hàng chục kg (1234->1230, 5679->5680)
-  double get doKg => roundToTen(afterTare * doPct / 100);
+  // Trừ độ làm tròn đến kg gần nhất (26.6 -> 27.0, 26.4 -> 26.0)
+  double get doKg => (afterTare * doPct / 100).roundToDouble();
 
-  // Trừ tạp làm tròn đến hàng chục kg
-  double get tapKg => roundToTen(afterTare * tapPct / 100);
+  // Trừ tạp làm tròn đến kg gần nhất
+  double get tapKg => (afterTare * tapPct / 100).roundToDouble();
   
   double get net => afterTare - doKg - tapKg;
   double get amount => amountOverride ?? net * price;
