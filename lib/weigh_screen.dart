@@ -38,6 +38,7 @@ class _WeighScreenState extends State<WeighScreen> {
   final doCtrl = TextEditingController();
   final tapCtrl = TextEditingController();
   final priceCtrl = TextEditingController();
+  final _scrollController = ScrollController(); // For auto-scroll to focused block
 
   Timer? _saveTimer;
   Timer? _autoNextTimer;
@@ -210,24 +211,49 @@ class _WeighScreenState extends State<WeighScreen> {
 
   void _focusNext(int bi, int i) {
     FocusNode? next;
+    int nextBlockIndex = bi;
+    
     if (i + 1 < Block.size) {
       next = blocks[bi].nodes[i + 1];
     } else if (bi + 1 < blocks.length) {
       // Move to next block
       next = blocks[bi + 1].nodes[0];
+      nextBlockIndex = bi + 1;
     } else if (i == Block.size - 1) {
       // At end of last block - auto add new block and focus it
       setState(() {
         blocks.add(Block());
       });
+      nextBlockIndex = bi + 1;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && bi + 1 < blocks.length) {
-          blocks[bi + 1].nodes[0].requestFocus();
+        if (mounted && nextBlockIndex < blocks.length) {
+          _scrollToBlock(nextBlockIndex);
+          blocks[nextBlockIndex].nodes[0].requestFocus();
         }
       });
       return;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => next?.requestFocus());
+    
+    // If moving to a new block, scroll to it
+    if (nextBlockIndex != bi) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToBlock(nextBlockIndex);
+        next?.requestFocus();
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => next?.requestFocus());
+    }
+  }
+
+  void _scrollToBlock(int blockIndex) {
+    if (!_scrollController.hasClients) return;
+    // Estimate position: each block ~300px, plus headers
+    final double estimatedOffset = blockIndex * 320.0;
+    _scrollController.animateTo(
+      estimatedOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
   }
 
   void _scheduleAutoNext(int bi, int i) {
@@ -581,6 +607,7 @@ class _WeighScreenState extends State<WeighScreen> {
     _saveDraft();
     _saveTimer?.cancel();
     _autoNextTimer?.cancel();
+    _scrollController.dispose();
     _persistSettings();
     for (final b in blocks) {
       b.dispose();
@@ -619,6 +646,7 @@ class _WeighScreenState extends State<WeighScreen> {
                   return false;
                 },
                 child: ListView(
+                  controller: _scrollController,
                   padding: EdgeInsets.fromLTRB(
                     6, 
                     1, 
