@@ -247,6 +247,15 @@ class _WeighScreenState extends State<WeighScreen> {
     }
   }
 
+  void _handleEditingComplete(int bi, int i) {
+    // First move focus to next cell
+    _focusNext(bi, i);
+    
+    // Then check if we should auto-advance again (for multi-step auto-advance)
+    // This allows 6-digit numbers to work: type 4 digits -> auto-advance -> type 2 more -> press Next -> auto-advance again
+    _scheduleAutoNext(bi, i);
+  }
+
   void _scrollToBlock(int blockIndex) {
     if (!_scrollController.hasClients) return;
     // Estimate position: each block ~300px, plus headers
@@ -973,19 +982,16 @@ class _WeighScreenState extends State<WeighScreen> {
                                    left: 1,
                                    right: 1,
                                  ),
-                                 child: WeightCell(
-                                   controller: s.ctrls[c * Block.rows + r],
-                                   node: s.nodes[c * Block.rows + r],
-                                   accent: mainColor,
-                                   autofocus:
-                                       widget.id == 0 && bi == 0 && c == 0 && r == 0,
-                                   onChanged: (_) {
-                                     _onChanged();
-                                     _scheduleAutoNext(bi, c * Block.rows + r);
-                                   },
-                                   onEditingComplete: () =>
-                                       _focusNext(bi, c * Block.rows + r),
-                                 ),
+                                  child: WeightCell(
+                                    controller: s.ctrls[c * Block.rows + r],
+                                    node: s.nodes[c * Block.rows + r],
+                                    accent: mainColor,
+                                    autofocus:
+                                        widget.id == 0 && bi == 0 && c == 0 && r == 0,
+                                    onChanged: (_) => _onChanged(),
+                                    onEditingComplete: () =>
+                                        _handleEditingComplete(bi, c * Block.rows + r),
+                                  ),
                                ),
                            ],
                          ),
