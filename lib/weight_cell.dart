@@ -46,48 +46,41 @@ class WeightCell extends StatelessWidget {
         ),
       ),
       child: Center(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            // Ensure focus on tap (especially important for iOS Safari web)
-            node.requestFocus();
-          },
-          child: TextField(
-            controller: controller,
-            focusNode: node,
-            autofocus: autofocus,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.next,
-            textAlign: TextAlign.center,
-            cursorColor: accent,
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-            ],
-            style: TextStyle(
-              fontSize: size,
-              fontWeight: FontWeight.w700,
-              color: kNavy,
-              fontFeatures: kTabular,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: accent, width: 2),
-              ),
-            ),
-            onChanged: onChanged,
-            onEditingComplete: () {
-              // Remove trailing zeros when editing completes
-              _removeTrailingZeros(controller);
-              onEditingComplete();
-            },
+        child: TextField(
+          controller: controller,
+          focusNode: node,
+          autofocus: autofocus,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.next,
+          textAlign: TextAlign.center,
+          cursorColor: accent,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+          ],
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w700,
+            color: kNavy,
+            fontFeatures: kTabular,
           ),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: false,
+            contentPadding: EdgeInsets.zero,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: accent, width: 2),
+            ),
+          ),
+          onChanged: onChanged,
+          onEditingComplete: () {
+            // Remove trailing zeros when editing completes
+            _removeTrailingZeros(controller);
+            onEditingComplete();
+          },
         ),
       ),
     );

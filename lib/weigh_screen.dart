@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -62,10 +62,15 @@ class _WeighScreenState extends State<WeighScreen> {
     super.initState();
     _restoreSettings();
     _loadDraft();
-    // Ensure first cell gets focus on web (especially iOS Safari)
+    // Only auto-focus first cell on iOS web (where programmatic focus is needed)
+    // On Android web and native, TextField handles focus on tap
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.id == 0 && blocks.isNotEmpty) {
-        blocks[0].nodes[0].requestFocus();
+        final isIOSWeb = kIsWeb && 
+            (defaultTargetPlatform == TargetPlatform.iOS);
+        if (isIOSWeb) {
+          blocks[0].nodes[0].requestFocus();
+        }
       }
     });
   }
@@ -685,7 +690,9 @@ class _WeighScreenState extends State<WeighScreen> {
             Expanded(
               child: NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
-                  if (notification is ScrollStartNotification) {
+                  // Only unfocus on actual scroll drag, not on tap
+                  if (notification is ScrollStartNotification &&
+                      notification.dragDetails != null) {
                     FocusScope.of(context).unfocus();
                   }
                   return false;
@@ -699,6 +706,7 @@ class _WeighScreenState extends State<WeighScreen> {
                     6, 
                     100, // Fixed large bottom padding ensures full scroll access
                   ),
+                  // Only dismiss keyboard on drag, NOT on tap
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   children: [
                     _hintSlot(),
