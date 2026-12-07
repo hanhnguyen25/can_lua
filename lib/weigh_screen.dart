@@ -272,13 +272,10 @@ class _WeighScreenState extends State<WeighScreen> {
   void _scheduleAutoNext(int bi, int i) {
     if (_autoNextDigits < 2) return;
     final text = blocks[bi].ctrls[i].text.trim();
-    // EXACT match required - not just "not equal"
+    // EXACT match required
     if (text.length != _autoNextDigits) return;
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
-    
-    // Don't auto-advance on last cell of block (index 24)
-    if (i == Block.size - 1) return;
     
     // Timestamp-based debounce: 500ms minimum between auto-advances per cell
     final cellKey = '$bi-$i';
@@ -288,6 +285,7 @@ class _WeighScreenState extends State<WeighScreen> {
     _lastAutoAdvanceTime[cellKey] = now;
     
     // Use post-frame callback for immediate, reliable focus change
+    // _focusNext will handle block transitions automatically
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!blocks[bi].nodes[i].hasFocus) return;
