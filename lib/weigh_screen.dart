@@ -41,7 +41,6 @@ class _WeighScreenState extends State<WeighScreen> {
   final _scrollController = ScrollController(); // For auto-scroll to focused block
 
   Timer? _saveTimer;
-  Timer? _autoNextTimer;
   Timer? _draftSaveTimer;
   int _autoNextDigits = 2;
   
@@ -260,22 +259,22 @@ class _WeighScreenState extends State<WeighScreen> {
   }
 
   void _scheduleAutoNext(int bi, int i) {
-    _autoNextTimer?.cancel();
     if (_autoNextDigits < 2) return;
     final text = blocks[bi].ctrls[i].text.trim();
     if (text.length != _autoNextDigits) return;
     if (text.contains('.') || text.contains(',')) return;
     if (parseNumber(text) <= 0) return;
     
-    // Only auto-advance ONCE per cell - use a flag to prevent re-triggering
+    // Only auto-advance ONCE per cell
     final cellKey = '$bi-$i';
     if (_autoAdvancedCells.contains(cellKey)) return;
     _autoAdvancedCells.add(cellKey);
     
-    // Don't auto-advance on last cell of block (index 24) - wait for "Next"
+    // Don't auto-advance on last cell of block (index 24)
     if (i == Block.size - 1) return;
     
-    _autoNextTimer = Timer(const Duration(milliseconds: 300), () {
+    // Use post-frame callback for immediate, reliable focus change
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!blocks[bi].nodes[i].hasFocus) return;
       _focusNext(bi, i);
@@ -621,7 +620,6 @@ class _WeighScreenState extends State<WeighScreen> {
     _draftSaveTimer?.cancel();
     _saveDraft();
     _saveTimer?.cancel();
-    _autoNextTimer?.cancel();
     _scrollController.dispose();
     _persistSettings();
     for (final b in blocks) {
